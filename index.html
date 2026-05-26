@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIC Hash Lookup</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:        #0f1117;
+    --surface:   #171a22;
+    --surface2:  #1e2130;
+    --border:    #2a2f42;
+    --border2:   #3a4060;
+    --text:      #e8eaf0;
+    --muted:     #7a8099;
+    --accent:    #3d6bff;
+    --green:     #22c55e;
+    --green-bg:  #0d2218;
+    --green-bd:  #1a5c36;
+    --red:       #ef4444;
+    --red-bg:    #2b0d0d;
+    --red-bd:    #7c1c1c;
+    --amber:     #f59e0b;
+    --amber-bg:  #2b1d0a;
+    --amber-bd:  #7c4a0a;
+    --mono:      'Courier New', monospace;
+    --r:         8px;
+    --r-lg:      12px;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; display: flex; flex-direction: column;
+    font-size: 14px;
+  }
+
+  /* ── Header ── */
+  header {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 12px 24px; display: flex; align-items: center; gap: 12px;
+  }
+  .shield {
+    width: 34px; height: 34px; background: var(--accent);
+    border-radius: 6px 6px 50% 50% / 6px 6px 40% 40%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; flex-shrink: 0;
+  }
+  .h-text h1  { font-size: 15px; font-weight: 600; }
+  .h-text p   { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .h-right    { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .db-status  {
+    display: flex; align-items: center; gap: 7px;
+    font-size: 11px; color: var(--muted);
+    background: var(--surface2); border: 1px solid var(--border);
+    padding: 4px 10px; border-radius: 99px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .dot.green { background: var(--green); }
+  .dot.amber { background: var(--amber); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  .version { font-size: 11px; color: var(--muted); }
+
+  /* ── Main layout ── */
+  main { flex: 1; max-width: 820px; width: 100%; margin: 0 auto; padding: 28px 20px; }
+
+  /* ── Input panel ── */
+  .panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-lg); padding: 20px; margin-bottom: 16px;
+  }
+  .panel-title {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--muted);
+    margin-bottom: 12px; display: flex; align-items: center; gap: 8px;
+  }
+  textarea {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border2);
+    border-radius: var(--r); color: var(--text); font-family: var(--mono);
+    font-size: 13px; padding: 12px; resize: vertical; min-height: 120px;
+    outline: none; transition: border-color 0.15s; line-height: 1.6;
+  }
+  textarea:focus { border-color: var(--accent); }
+  textarea::placeholder { color: var(--muted); }
+  .input-footer {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: 10px;
+  }
+  .hint { font-size: 11px; color: var(--muted); }
+  .btn-row { display: flex; gap: 8px; }
+  button {
+    cursor: pointer; border: none; border-radius: var(--r);
+    font-size: 13px; font-weight: 500; padding: 8px 18px;
+    transition: all 0.15s;
+  }
+  .btn-primary {
+    background: var(--accent); color: #fff;
+  }
+  .btn-primary:hover { background: #5580ff; }
+  .btn-primary:disabled { background: var(--surface2); color: var(--muted); cursor: default; }
+  .btn-ghost {
+    background: var(--surface2); color: var(--muted);
+    border: 1px solid var(--border2);
+  }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--text); }
+
+  /* ── Results ── */
+  #results { display: none; }
+  .result-card {
+    border-radius: var(--r); border: 1px solid var(--border);
+    padding: 12px 16px; margin-bottom: 8px;
+    display: flex; align-items: flex-start; gap: 14px;
+  }
+  .result-card.match-critical { background: var(--red-bg);   border-color: var(--red-bd);   }
+  .result-card.match-unknown  { background: var(--amber-bg); border-color: var(--amber-bd); }
+  .result-card.no-match       { background: var(--surface2); border-color: var(--border);   }
+  .result-card.error          { background: var(--surface2); border-color: var(--border2);  }
+  .result-icon {
+    width: 30px; height: 30px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; font-size: 15px; margin-top: 1px;
+  }
+  .match-critical .result-icon { background: rgba(239,68,68,0.15); }
+  .match-unknown  .result-icon { background: rgba(245,158,11,0.15); }
+  .no-match       .result-icon { background: rgba(34,197,94,0.08);  }
+  .error          .result-icon { background: var(--surface);        }
+  .result-body { flex: 1; min-width: 0; }
+  .result-label {
+    font-weight: 600; font-size: 13px; margin-bottom: 3px;
+  }
+  .match-critical .result-label { color: var(--red);   }
+  .match-unknown  .result-label { color: var(--amber); }
+  .no-match       .result-label { color: var(--green); }
+  .error          .result-label { color: var(--muted); }
+  .result-hash {
+    font-family: var(--mono); font-size: 12px;
+    color: var(--muted); word-break: break-all; margin-bottom: 4px;
+  }
+  .result-meta {
+    display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--muted);
+  }
+  .badge {
+    background: rgba(255,255,255,0.06); border: 1px solid var(--border2);
+    border-radius: 4px; padding: 1px 7px; font-size: 11px;
+  }
+  .badge.cat-high { background: rgba(239,68,68,0.12); border-color: var(--red-bd); color: #f87171; }
+  .badge.cat-mid  { background: rgba(245,158,11,0.12); border-color: var(--amber-bd); color: var(--amber); }
+  .copy-hash {
+    background: none; border: none; color: var(--muted); font-size: 11px;
+    padding: 2px 6px; cursor: pointer; border-radius: 4px;
+    transition: color 0.1s; flex-shrink: 0; align-self: flex-start;
+  }
+  .copy-hash:hover { color: var(--text); }
+
+  /* ── History ── */
+  #history-wrap { display: none; }
+  .history-toggle {
+    background: none; border: none; color: var(--muted); font-size: 11px;
+    cursor: pointer; padding: 0; margin-bottom: 8px; display: flex;
+    align-items: center; gap: 5px;
+  }
+  .history-toggle:hover { color: var(--text); }
+  .history-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 7px 0; border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .history-item:last-child { border-bottom: none; }
+  .h-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .h-dot.match   { background: var(--red); }
+  .h-dot.clean   { background: var(--green); }
+  .h-dot.unknown { background: var(--muted); }
+  .h-hash { font-family: var(--mono); color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .h-type { color: var(--muted); flex-shrink: 0; }
+  .h-status-match  { color: var(--red);   flex-shrink: 0; font-weight: 600; }
+  .h-status-clean  { color: var(--green); flex-shrink: 0; }
+  .h-status-unknown{ color: var(--muted); flex-shrink: 0; }
+  .h-time { color: var(--muted); flex-shrink: 0; }
+
+  /* ── Spinner ── */
+  .spinner {
+    display: inline-block; width: 14px; height: 14px;
+    border: 2px solid var(--border2); border-top-color: var(--accent);
+    border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  footer {
+    border-top: 1px solid var(--border); padding: 10px 24px;
+    text-align: center; font-size: 11px; color: var(--muted);
+    background: var(--surface);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="shield">🛡</div>
+  <div class="h-text">
+    <h1>Hash Lookup</h1>
+    <p>Law Enforcement — Project VIC Hash Lookup</p>
+  </div>
+  <div class="h-right">
+    <div class="db-status">
+      <div class="dot amber" id="status-dot"></div>
+      <span id="status-text">Connecting…</span>
+    </div>
+    <span class="version">v2.0</span>
+  </div>
+</header>
+
+<main>
+
+  <div class="panel">
+    <p class="panel-title">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>
+      Hash values
+    </p>
+    <textarea id="hash-input" rows="6"
+      placeholder="Paste MD5 or SHA1 hashes here — one per line (up to 15)&#10;&#10;Example:&#10;ADEBF3FA3C9BE7F73825E1CB9E2DEA09&#10;2B037F69C566DFDB3A5A79E5360D085959BDDE4C"></textarea>
+    <div class="input-footer">
+      <span class="hint" id="count-hint">0 hashes</span>
+      <div class="btn-row">
+        <button class="btn-ghost" onclick="clearAll()">Clear</button>
+        <button class="btn-primary" id="check-btn" onclick="checkHashes()">Check Hashes</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="results"></div>
+
+  <div id="history-wrap">
+    <div class="panel">
+      <button class="history-toggle" onclick="toggleHistory()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span id="hist-label">Session history</span>
+        <span id="hist-chevron">▾</span>
+      </button>
+      <div id="history-list"></div>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  <strong>VIC Hash Lookup</strong> — All processing is local. No data leaves this workstation. For official use only.
+</footer>
+
+<script>
+'use strict';
+
+var BASE = window.location.origin;   // http://localhost:8888
+var lookupHistory = [];
+var histOpen = true;
+
+/* ── DB status on load ── */
+function checkStatus() {
+  fetch(BASE + '/status')
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      var dot  = document.getElementById('status-dot');
+      var text = document.getElementById('status-text');
+      if (d.ready) {
+        dot.className = 'dot green';
+        text.textContent = d.records.toLocaleString() + ' hashes — VIC US 2026-05';
+      } else {
+        dot.className = 'dot amber';
+        text.textContent = d.message || 'DB not ready';
+      }
+    })
+    .catch(function(){
+      document.getElementById('status-dot').className = 'dot';
+      document.getElementById('status-text').textContent = 'Cannot reach server';
+    });
+}
+checkStatus();
+
+/* ── Live count as user types ── */
+document.getElementById('hash-input').addEventListener('input', function() {
+  var lines = parseHashes(this.value);
+  var hint  = document.getElementById('count-hint');
+  if (!lines.length) { hint.textContent = '0 hashes'; return; }
+  var over = lines.length > 15;
+  hint.textContent = lines.length + (over ? ' hashes (first 15 will be checked)' : ' hash' + (lines.length > 1 ? 'es' : ''));
+  hint.style.color = over ? 'var(--amber)' : '';
+});
+
+/* ── Keyboard shortcut: Ctrl+Enter ── */
+document.getElementById('hash-input').addEventListener('keydown', function(e) {
+  if (e.ctrlKey && e.key === 'Enter') checkHashes();
+});
+
+function parseHashes(text) {
+  return text.split(/[\n\r,\s]+/).map(function(h){ return h.trim().toUpperCase(); })
+             .filter(function(h){ return h.length > 0; });
+}
+
+function checkHashes() {
+  var hashes = parseHashes(document.getElementById('hash-input').value);
+  if (!hashes.length) return;
+
+  var btn = document.getElementById('check-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Checking…';
+
+  var resultsEl = document.getElementById('results');
+  resultsEl.style.display = 'block';
+  resultsEl.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:8px 0">Checking ' + Math.min(hashes.length, 15) + ' hash' + (hashes.length > 1 ? 'es' : '') + '…</div>';
+
+  fetch(BASE + '/lookup?hashes=' + encodeURIComponent(hashes.slice(0, 15).join(',')))
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      renderResults(d.results || []);
+    })
+    .catch(function(err){
+      resultsEl.innerHTML = '<div style="color:var(--red);font-size:13px;padding:8px 0">Error: ' + err.message + ' — Is server.py running?</div>';
+    })
+    .finally(function(){
+      btn.disabled = false;
+      btn.textContent = 'Check Hashes';
+    });
+}
+
+function renderResults(results) {
+  var el = document.getElementById('results');
+  el.style.display = 'block';
+  el.innerHTML = '';
+
+  results.forEach(function(r) {
+    var card = document.createElement('div');
+    card.className = 'result-card ';
+
+    var icon, label, cls, badgeHtml = '';
+
+    if (r.error && !r.found) {
+      cls   = 'error';
+      icon  = '⚠';
+      label = r.error;
+    } else if (r.found) {
+      var cat = r.category || 0;
+      if (cat >= 1) {
+        cls  = 'match-critical';
+        icon = '🔴';
+        label = 'MATCH — ' + (r.category_label || 'Category ' + cat);
+      } else {
+        cls  = 'match-unknown';
+        icon = '🟡';
+        label = 'MATCH — Unspecified category';
+      }
+
+      var badgeCls = cat >= 1 ? 'badge cat-high' : cat === 0 ? 'badge cat-mid' : 'badge';
+      badgeHtml += '<span class="' + badgeCls + '">' + (r.category_label || 'Cat ' + cat) + '</span>';
+      if (r.type)   badgeHtml += '<span class="badge">' + r.type + '</span>';
+      if (r.series) badgeHtml += '<span class="badge">' + escHtml(r.series) + '</span>';
+
+      addHistory(r.hash, r.type || '?', 'match', r.category_label || '');
+    } else {
+      cls   = 'no-match';
+      icon  = '✓';
+      label = 'No match in hash set';
+      if (r.type) badgeHtml = '<span class="badge">' + r.type + '</span>';
+      addHistory(r.hash, r.type || '?', 'clean', '');
+    }
+
+    card.className += cls;
+    card.innerHTML =
+      '<div class="result-icon">' + icon + '</div>' +
+      '<div class="result-body">' +
+        '<div class="result-label">' + label + '</div>' +
+        '<div class="result-hash">' + escHtml(r.hash || '') + '</div>' +
+        (badgeHtml ? '<div class="result-meta">' + badgeHtml + '</div>' : '') +
+      '</div>' +
+      '<button class="copy-hash" onclick="copyText(\'' + escAttr(r.hash || '') + '\', this)">Copy</button>';
+
+    el.appendChild(card);
+  });
+
+  renderHistory();
+}
+
+function copyText(text, btn) {
+  navigator.clipboard.writeText(text).then(function(){
+    var orig = btn.textContent;
+    btn.textContent = 'Copied';
+    setTimeout(function(){ btn.textContent = orig; }, 1500);
+  });
+}
+
+function clearAll() {
+  document.getElementById('hash-input').value = '';
+  document.getElementById('results').style.display = 'none';
+  document.getElementById('results').innerHTML = '';
+  document.getElementById('count-hint').textContent = '0 hashes';
+}
+
+/* ── History ── */
+function addHistory(hash, type, status, extra) {
+  lookupHistory.unshift({ hash: hash, type: type, status: status, extra: extra, time: new Date().toLocaleTimeString() });
+  if (lookupHistory.length > 50) lookupHistory.pop();
+}
+
+function renderHistory() {
+  if (!lookupHistory.length) return;
+  document.getElementById('history-wrap').style.display = 'block';
+  if (!histOpen) return;
+
+  var el = document.getElementById('history-list');
+  el.innerHTML = lookupHistory.map(function(h) {
+    var dotCls   = h.status === 'match' ? 'match' : h.status === 'clean' ? 'clean' : 'unknown';
+    var statusEl = h.status === 'match'
+      ? '<span class="h-status-match">MATCH' + (h.extra ? ' · ' + escHtml(h.extra) : '') + '</span>'
+      : h.status === 'clean'
+        ? '<span class="h-status-clean">No match</span>'
+        : '<span class="h-status-unknown">—</span>';
+    return '<div class="history-item">' +
+      '<div class="h-dot ' + dotCls + '"></div>' +
+      '<span class="h-hash">' + escHtml(h.hash) + '</span>' +
+      '<span class="h-type">' + escHtml(h.type) + '</span>' +
+      statusEl +
+      '<span class="h-time">' + h.time + '</span>' +
+    '</div>';
+  }).join('');
+
+  document.getElementById('hist-label').textContent = 'Session history (' + lookupHistory.length + ')';
+}
+
+function toggleHistory() {
+  histOpen = !histOpen;
+  document.getElementById('hist-chevron').textContent = histOpen ? '▾' : '▸';
+  document.getElementById('history-list').style.display = histOpen ? '' : 'none';
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function escAttr(s) {
+  return String(s).replace(/'/g, "\\'");
+}
+</script>
+</body>
+</html>

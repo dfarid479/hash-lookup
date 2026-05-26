@@ -1,0 +1,22 @@
+# Hash set source files — never commit these
+*.json
+*.zip
+*.csv
+
+# SQLite database — contains hash values, never commit
+*.db
+*.db-shm
+*.db-wal
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local environment
+.env
